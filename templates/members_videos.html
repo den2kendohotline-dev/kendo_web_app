@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>大会動画 | UEC KENDO</title>
+  <title>動画一覧 | UEC KENDO</title>
+  <meta name="robots" content="noindex, nofollow">
 
   <style>
     * {
@@ -73,6 +74,53 @@
       letter-spacing: 0.12em;
     }
 
+    .video-filter {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      margin-top: 42px;
+      border-bottom: 1px solid rgba(255,255,255,0.18);
+    }
+
+    .video-filter a {
+      display: inline-block;
+      color: rgba(255,255,255,0.62);
+      text-decoration: none;
+      padding: 12px 2px;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      border-bottom: 2px solid transparent;
+    }
+
+    .video-filter a:hover,
+    .video-filter a:focus-visible {
+      color: #fff;
+    }
+
+    .video-filter a[aria-current="page"] {
+      color: #fff;
+      border-bottom-color: #fff;
+    }
+
+    .video-category {
+      display: block;
+      color: rgba(255,255,255,0.60);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      margin-top: 5px;
+    }
+
+    .empty {
+      margin-top: 60px;
+      color: rgba(255,255,255,0.65);
+      font-size: 15px;
+    }
+
+    .unavailable {
+      color: rgba(255,255,255,0.55);
+      font-size: 12px;
+    }
+
     .year {
       margin-top: 90px;
       margin-bottom: 20px;
@@ -91,6 +139,10 @@
       padding: 30px 0;
 
       border-top: 1px solid rgba(255,255,255,0.18);
+    }
+
+    .video-filter + .year {
+      margin-top: 52px;
     }
 
     .video:last-child {
@@ -132,6 +184,11 @@
         padding: 26px 0;
       }
 
+      .video-filter {
+        gap: 20px;
+        margin-top: 34px;
+      }
+
       .watch {
         margin-top: 5px;
       }
@@ -153,108 +210,43 @@
 
 <main>
 
-  
+  <h1>KENDO<br>VIDEOS</h1>
 
-  <h1>MATCH<br>VIDEOS</h1>
+  <p class="jp">動画一覧</p>
 
-  <p class="jp">試合動画</p>
+  <nav class="video-filter" aria-label="動画の分類">
+    {% for key, label in categories.items() %}
+      <a href="/members/videos{% if key != 'all' %}?category={{ key }}{% endif %}"
+         {% if key == active_category %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
 
-
-  <h2 class="year">2026年度</h2>
-
-  <div class="video-list">
-    
-    <div class="video">
-      <div class="date">2026.11.22</div>
-
-      <div class="name">
-        第72回関東学生剣道新人戦大会
-      </div>
-
-      <a
-        class="watch"
-        href="https://www.youtube.com/playlist?list=PLKAa8roLX87A"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        WATCH VIDEO →
-      </a>
+  {% for year, videos in video_groups.items() %}
+    <h2 class="year">{{ year ~ '年度' if year is not none else '日付未設定' }}</h2>
+    <div class="video-list">
+      {% for video in videos %}
+        <div class="video">
+          <div class="date">{{ video.date }}</div>
+          <div class="name">
+            {{ video.title }}
+            <span class="video-category">{{ video.category_label }}</span>
+          </div>
+          {% if video.url %}
+            <a class="watch"
+               href="{{ video.url }}"
+               target="_blank"
+               rel="noopener noreferrer">
+              WATCH VIDEO →
+            </a>
+          {% else %}
+            <span class="unavailable">リンク未設定</span>
+          {% endif %}
+        </div>
+      {% endfor %}
     </div>
-
-    <div class="video">
-      <div class="date">2026.11.18</div>
-
-      <div class="name">
-        第58回秋季関東理工科系学生剣道新人戦大会
-      </div>
-
-      <a
-        class="watch"
-        href="https://youtube.com/playlist?list=PLIfUuWiTMP1A&si=hP-brn9E9JhTc_8V"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        WATCH VIDEO →
-      </a>
-    </div>
-
-    <div class="video">
-      <div class="date">2026.11.07</div>
-
-      <div class="name">
-        11月稽古動画
-      </div>
-
-      <a
-        class="watch"
-        href="https://youtube.com/playlist?list=PLGXrIlEcpF84&si=7ue4UZK6TZECqn1Q"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        WATCH VIDEO →
-      </a>
-    </div>
-
-
-    <div class="video">
-      <div class="date">2026.10.10</div>
-
-      <div class="name">
-        10月稽古動画
-      </div>
-
-      <a
-        class="watch"
-        href="https://www.youtube.com/playlist?list=PLb7v7RF5MNjY"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        WATCH VIDEO →
-      </a>
-    </div>
-
-    <div class="video">
-      <div class="date">2026.09.13</div>
-
-      <div class="name">
-        第75回関東学生剣道優勝大会
-      </div>
-
-      <a
-        class="watch"
-        href="https://www.youtube.com/playlist?list=PLcu8BkA2l3ws"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        WATCH VIDEO →
-      </a>
-    </div>
-    
-
-
-    
-  </div>
-
+  {% else %}
+    <p class="empty">動画はまだ登録されていません。</p>
+  {% endfor %}
 </main>
 
 </body>

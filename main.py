@@ -4,6 +4,8 @@ import hashlib
 import hmac
 import os
 import secrets
+import re
+from urllib.parse import parse_qs, urlsplit
 from fastapi.middleware.cors import CORSMiddleware
 from collections import defaultdict
 from datetime import date, datetime
@@ -25,6 +27,7 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -137,6 +140,13 @@ class VideoPlaylist(Base):
     youtube_url: Mapped[str] = mapped_column(String(500))
     playlist_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
+class VideoCatalogMigration(Base):
+    """固定HTMLにあった動画を一度だけDBへ移すための記録。"""
+
+    __tablename__ = "video_catalog_migrations"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+
+
 class MatchEntry(Base):
     __tablename__ = "match_entries"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -187,7 +197,52 @@ def ensure_database_schema() -> None:
             )
 
 
+def safe_playlist_url(value: str) -> str | None:
+    """保存済みレコードも、YouTube再生リストのHTTPS URLだけ表示する。"""
+    try:
+        parsed = urlsplit(value.strip())
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc.lower() not in {"www.youtube.com", "youtube.com", "m.youtube.com"}
+            or parsed.path != "/playlist"
+        ):
+            return None
+        playlist_id = parse_qs(parsed.query).get("list", [""])[0]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", playlist_id):
+            return None
+        return f"https://www.youtube.com/playlist?list={playlist_id}"
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def migrate_legacy_video_catalog() -> None:
+    """旧テンプレートの動画を重複登録せず、一度だけ取り込む。"""
+    key = "members-videos-static-20260920-v1"
+    legacy_url = "https://www.youtube.com/playlist?list=PLcu8BkA2l3ws"
+    try:
+        with SessionLocal.begin() as db:
+            if db.get(VideoCatalogMigration, key):
+                return
+            # 複数のプロセスが同時起動しても同じ移行を二度実行しない。
+            db.add(VideoCatalogMigration(key=key))
+            db.flush()
+            existing = db.scalars(select(VideoPlaylist.youtube_url)).all()
+            if not any(safe_playlist_url(url) == legacy_url for url in existing):
+                db.add(VideoPlaylist(
+                    title="第75回関東学生剣道優勝大会",
+                    category="match",
+                    youtube_url=legacy_url,
+                    playlist_date=date(2026, 9, 13),
+                ))
+    except IntegrityError:
+        # 同時起動による移行済みの場合だけ無視。それ以外は失敗として扱う。
+        with SessionLocal() as db:
+            if db.get(VideoCatalogMigration, key) is None:
+                raise
+
+
 ensure_database_schema()
+migrate_legacy_video_catalog()
 
 
 def hash_password(password: str) -> str:
@@ -663,17 +718,55 @@ def members_login(
 
 
 @app.get("/members/videos", response_class=HTMLResponse)
-def members_videos(request: Request):
+def members_videos(
+    request: Request,
+    category: str = "all",
+    db: Session = Depends(get_db),
+):
     if not request.session.get("members_authenticated"):
         return RedirectResponse(
             "/members/login",
             status_code=303,
         )
 
-    return render(
+    # モバイルAPIと同じ video_playlists テーブルを参照。
+    # 投稿、編集、削除が次回のページ表示時にそのまま反映される。
+    categories = {"all": "すべて", "practice": "稽古", "match": "試合"}
+    if category not in categories:
+        category = "all"
+
+    query = select(VideoPlaylist)
+    if category != "all":
+        query = query.where(VideoPlaylist.category == category)
+    query = query.order_by(
+        case((VideoPlaylist.playlist_date.is_(None), 1), else_=0),
+        VideoPlaylist.playlist_date.desc(),
+        VideoPlaylist.id.desc(),
+    )
+
+    grouped = {}
+    for playlist in db.scalars(query):
+        day = playlist.playlist_date
+        year = day.year - (day.month < 4) if day else None
+        grouped.setdefault(year, []).append({
+            "title": playlist.title,
+            "date": day.strftime("%Y.%m.%d") if day else "日付未設定",
+            "category_label": categories.get(playlist.category, "分類未設定")
+                if playlist.category != "all" else "分類未設定",
+            "url": safe_playlist_url(playlist.youtube_url),
+        })
+
+    response = render(
         "members_videos.html",
         request=request,
+        active_category=category,
+        categories=categories,
+        video_groups=grouped,
     )
+    # 関係者限定の一覧を共有キャッシュなどに保存させない。
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 @app.post("/members/logout")
